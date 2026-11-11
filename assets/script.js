@@ -1,0 +1,8 @@
+const whatsappNumber='5547997351169';
+function waLink(message='Olá! Gostaria de saber mais sobre as decorações da Tatá Festa Fácil.') { return `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(message)}`; }
+document.querySelectorAll('[data-whatsapp]').forEach(link=>{link.href=waLink(link.dataset.message||undefined);link.target='_blank';link.rel='noopener noreferrer';});
+const toggle=document.querySelector('.menu-toggle'),nav=document.querySelector('.nav');
+if(toggle&&nav){toggle.addEventListener('click',()=>{const open=nav.classList.toggle('open');toggle.setAttribute('aria-expanded',String(open));});nav.querySelectorAll('a').forEach(a=>a.addEventListener('click',()=>{nav.classList.remove('open');toggle.setAttribute('aria-expanded','false');}));}
+document.querySelectorAll('[data-filter]').forEach(button=>button.addEventListener('click',()=>{document.querySelectorAll('[data-filter]').forEach(b=>b.classList.toggle('active',b===button));const category=button.dataset.filter;document.querySelectorAll('[data-category]').forEach(card=>card.hidden=category!=='todos'&&card.dataset.category!==category);}));
+const form=document.querySelector('#whatsapp-form');
+if(form){form.addEventListener('submit',event=>{event.preventDefault();if(!form.reportValidity())return;const data=new FormData(form);const msg=[`Olá! Meu nome é ${data.get('nome')}.`,`Quero consultar uma decoração para ${data.get('ocasiao')||'minha comemoração'}.`,data.get('data')?`Data prevista: ${data.get('data')}.`:'',data.get('mensagem')?`Detalhes: ${data.get('mensagem')}`:''].filter(Boolean).join(' ');window.open(waLink(msg),'_blank','noopener,noreferrer');});}
