@@ -68,15 +68,34 @@ function productForm() {
   const fields = field('Nome','name',p.name,'text','required') + field('SKU','sku',p.sku,'text','required') +
     select('Categoria','catId',p.catId || '',categories) +
     select('Modalidade','mode',p.mode,[['locacao','Locação'],['venda','Venda'],['ambos','Venda e locação']]) +
-    field('Preço de locação (R$)','rent',p.rent,'number','min="0" step="0.01" required') +
-    field('Preço de venda (R$)','sale',p.sale,'number','min="0" step="0.01" required') +
-    select('Visibilidade','published',String(p.published),[['true','Publicado'],['false','Oculto']]) +
+    field('Preço de locação (R$)','rent',p.rent,'number','min="0" step="0.01"') +
+    field('Preço de venda (R$)','sale',p.sale,'number','min="0" step="0.01"') +
+    `<div class="full"><label><input type="checkbox" name="published" value="true" style="width:auto" ${p.published?'checked':''}>
+      Publicar no site</label><p class="sub">Desmarque para salvar como rascunho.
+      Cadastre os preços da modalidade e, nos kits, a composição. O site exibe itens publicados sem estoque como indisponíveis.</p></div>` +
     area('Descrição','description',p.description || '') + reference + (isKit ? kitComponentFields(p) : '') +
     `<div class="full notice">${p.id?'Salve as alterações antes de gerenciar as fotos ou ajustar o estoque.':'Após cadastrar, será possível adicionar fotos e registrar a entrada de estoque.'}</div>`;
   modal(title, form('saveProduct(event)',fields,'Salvar') + actions);
 }
-function saveProduct(e){e.preventDefault();const f=fdata(e),p=productDraft,k=p.type==='kit';const parts=k?db.products.filter(x=>Number(f['part_'+x.id])>0).map(x=>({id:x.id,q:Number(f['part_'+x.id])})):[];if(k&&!parts.length&&f.published==='true')return toast('Cadastre os componentes reais antes de publicar o kit.');const next={...p,name:f.name,sku:f.sku,catId:f.catId,mode:f.mode,rent:Number(f.rent),sale:Number(f.sale),published:f.published==='true',referencePublic:f.referencePublic==='true',description:f.description,parts};write('salvar_produto',productPayload(next),'Produto salvo',r=>editProduct(r.id,k))}
-function archiveProduct(id){const p=P(id);if(!p)return;if(p.active){if(!confirm('Arquivar e ocultar este produto?'))return;write('arquivar_produto',{id},'Produto arquivado')}else write('salvar_produto',productPayload({...p,active:true,published:false}),'Produto reativado (oculto)')}
+function saveProduct(e) {
+  e.preventDefault();
+  const f=fdata(e), p=productDraft, k=p.type==='kit';
+  const published=f.published==='true';
+  const parts=k?db.products.filter(x=>Number(f['part_'+x.id])>0)
+    .map(x=>({id:x.id,q:Number(f['part_'+x.id])})):[];
+  if (published) {
+    const validPrice = value => Number.isFinite(Number(value)) && Number(value)>0;
+    if (f.mode!=='venda'&&!validPrice(f.rent) || f.mode!=='locacao'&&!validPrice(f.sale)) {
+      return toast('Informe preços maiores que zero para publicar ou salve como rascunho.');
+    }
+    if (k&&!parts.length) return toast('Cadastre os componentes reais antes de publicar o kit.');
+    if (db.categoryRows.some(c=>c.id===f.catId&&!c.ativo)) return toast('Selecione uma categoria ativa para publicar.');
+  }
+  const next={...p,active:published||p.active,name:f.name,sku:f.sku,catId:f.catId,mode:f.mode,rent:Number(f.rent),sale:Number(f.sale),published,
+    referencePublic:f.referencePublic==='true',description:f.description,parts};
+  write('salvar_produto',productPayload(next),published?'Produto publicado no site':'Produto salvo como rascunho',r=>editProduct(r.id,k));
+}
+function archiveProduct(id){const p=P(id);if(!p)return;if(p.active){if(!confirm('Arquivar e ocultar este produto?'))return;write('arquivar_produto',{id},'Produto arquivado')}else editProduct(id,p.type==='kit',true)}
 function photoModal(id){const p=P(id);modal('Fotos · '+esc(p.name),`<p class="muted">JPEG, PNG ou WebP até 5 MB. Use apenas imagens públicas do catálogo. A primeira por ordem de exibição é a capa.</p>${p.referencePhoto?`<div class="notice"><img style="max-width:180px;max-height:180px;object-fit:contain" src="${esc(p.referencePhoto)}" alt="Foto original de ${esc(p.name)}"><p>Foto de referência da loja original. <a href="${esc(p.referencePhoto)}" target="_blank" rel="noopener noreferrer">Abrir foto original</a> e salve o arquivo para enviar pelo painel. Uma foto enviada tem prioridade.</p>${!p.images.length?btn('Importar foto original',`importReferencePhoto('${id}')`,'secondary'):''}</div>`:''}<div class="photo-list">${p.images.map(x=>`<div><img src="${esc(x.url)}" alt="${esc(x.alt)}"><small>Ordem: ${x.order}</small>${btn('Excluir',`deletePhoto('${id}','${x.id}')`,'ghost')}</div>`).join('')||'<p>Sem imagens.</p>'}</div>`+form(`uploadPhoto(event,'${id}')`,`<div class="full"><label>Arquivo</label><input name="file" type="file" accept="image/jpeg,image/png,image/webp" required></div>`+field('Texto alternativo','alt',p.name,'text','maxlength="200"')+field('Ordem','order',p.images.length,'number','min="0" step="1" required'),'Enviar foto')+btn('Voltar ao produto',`editProduct('${id}',${p.type==='kit'})`,'secondary'))}
 // Uses the signed-in account and existing Storage/RPC access. Never uses a service key.
 function importReferencePhoto(id){const p=P(id);if(!p||!p.referencePhoto||p.images.length)return;run(async()=>{const source=referencePhoto(p.referencePhoto);if(!source)throw Error('Origem da foto não autorizada.');let photo;try{const res=await fetch(source,{mode:'cors',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(20000)});if(!res.ok)throw Error('HTTP '+res.status);const type=res.headers.get('content-type')?.split(';')[0];if(!['image/jpeg','image/png','image/webp'].includes(type))throw Error('Formato inválido');const len=Number(res.headers.get('content-length')||0);if(len>5*1024*1024)throw Error('Foto acima de 5 MB');photo=await res.blob();if(photo.size<1||photo.size>5*1024*1024)throw Error('Tamanho inválido');}catch{throw Error('A origem não permitiu a cópia direta. Abra a foto original, salve o arquivo e use Enviar foto.');}await api.enviarFoto(id,photo,p.name,0);await afterWrite('Foto original importada para o catálogo',()=>photoModal(id))})}

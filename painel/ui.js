@@ -42,7 +42,7 @@ function clientWhatsApp(phone) {
 }
 function clientDetail(id){let c=C(id);modal(esc(c.name),`<div class="kv"><div><small>Telefone</small>${esc(c.phone)} ${clientWhatsApp(c.phone)}</div><div><small>E-mail</small>${esc(c.email||'—')}</div></div><p>${esc(c.notes||'Sem observações')}</p><h3>Histórico de pedidos</h3>${table(['Pedido','Situação','Total',''],db.orders.filter(o=>o.client===id).map(o=>`<tr><td>#${o.number||o.id}</td><td>${tag(o.status)}</td><td>${money(total(o))}</td><td>${btn('Abrir',orderAction(o.id),'ghost')}</td></tr>`))}`)}
 let productDraft=null;
-function editProduct(id,k){let p=P(id)||{id:null,name:'',sku:'',cat:db.cats[0],type:k?'kit':'individual',mode:'locacao',rent:0,sale:0,stock:0,parts:[],active:true,published:false};productDraft=structuredClone(p);productForm()}
+function editProduct(id,k,reactivating=false){let p=P(id)||{id:null,name:'',sku:'',cat:db.cats[0],type:k?'kit':'individual',mode:'locacao',rent:'',sale:'',stock:0,parts:[],active:true,published:true};productDraft=structuredClone(p);if(reactivating){productDraft.active=true;productDraft.published=true;}productForm()}
 
 function stockModal(id){modal('Movimentar estoque',form('saveStock(event)',select('Item físico','product',id||'',db.products.filter(p=>p.type==='individual').map(p=>[p.id,p.name]))+field('Variação (+ entrada / − saída)','delta',1,'number','step="1" required')+area('Motivo','reason','Ajuste de inventário')))}
 function canReduce(id,quantity){return availability(id,'0001-01-01T00:00','9999-12-31T23:59')>=quantity}
