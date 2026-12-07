@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: tata-festa-facil
+    runtime: static
+    buildCommand: test -f public/index.html && test -f public/painel/index.html && test -f public/painel/vendor/supabase.mjs
+    staticPublishPath: ./public
+    headers:
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /painel/*
+        name: X-Robots-Tag
+        value: noindex, nofollow
