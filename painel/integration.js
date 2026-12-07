@@ -75,7 +75,8 @@ function productForm() {
       Cadastre os preços da modalidade e, nos kits, a composição. O site exibe itens publicados sem estoque como indisponíveis.</p></div>` +
     area('Descrição','description',p.description || '') + reference + (isKit ? kitComponentFields(p) : '') +
     `<div class="full notice">${p.id?'Salve as alterações antes de gerenciar as fotos ou ajustar o estoque.':'Após cadastrar, será possível adicionar fotos e registrar a entrada de estoque.'}</div>`;
-  modal(title, form('saveProduct(event)',fields,'Salvar') + actions);
+  modal(title, form('saveProduct(event)',fields,'Salvar') + actions +
+    (p.returnOrderId?btn('Voltar ao pedido',orderAction(p.returnOrderId),'secondary'):''));
 }
 function saveProduct(e) {
   e.preventDefault();
@@ -93,7 +94,8 @@ function saveProduct(e) {
   }
   const next={...p,active:published||p.active,name:f.name,sku:f.sku,catId:f.catId,mode:f.mode,rent:Number(f.rent),sale:Number(f.sale),published,
     referencePublic:f.referencePublic==='true',description:f.description,parts};
-  write('salvar_produto',productPayload(next),published?'Produto publicado no site':'Produto salvo como rascunho',r=>editProduct(r.id,k));
+  write('salvar_produto',productPayload(next),published?'Produto publicado no site':'Produto salvo como rascunho',
+    r=>p.returnOrderId?openOrder(p.returnOrderId):editProduct(r.id,k));
 }
 function archiveProduct(id){const p=P(id);if(!p)return;if(p.active){if(!confirm('Arquivar e ocultar este produto?'))return;write('arquivar_produto',{id},'Produto arquivado')}else editProduct(id,p.type==='kit',true)}
 function photoModal(id){const p=P(id);modal('Fotos · '+esc(p.name),`<p class="muted">JPEG, PNG ou WebP até 5 MB. Use apenas imagens públicas do catálogo. A primeira por ordem de exibição é a capa.</p>${p.referencePhoto?`<div class="notice"><img style="max-width:180px;max-height:180px;object-fit:contain" src="${esc(p.referencePhoto)}" alt="Foto original de ${esc(p.name)}"><p>Foto de referência da loja original. <a href="${esc(p.referencePhoto)}" target="_blank" rel="noopener noreferrer">Abrir foto original</a> e salve o arquivo para enviar pelo painel. Uma foto enviada tem prioridade.</p>${!p.images.length?btn('Importar foto original',`importReferencePhoto('${id}')`,'secondary'):''}</div>`:''}<div class="photo-list">${p.images.map(x=>`<div><img src="${esc(x.url)}" alt="${esc(x.alt)}"><small>Ordem: ${x.order}</small>${btn('Excluir',`deletePhoto('${id}','${x.id}')`,'ghost')}</div>`).join('')||'<p>Sem imagens.</p>'}</div>`+form(`uploadPhoto(event,'${id}')`,`<div class="full"><label>Arquivo</label><input name="file" type="file" accept="image/jpeg,image/png,image/webp" required></div>`+field('Texto alternativo','alt',p.name,'text','maxlength="200"')+field('Ordem','order',p.images.length,'number','min="0" step="1" required'),'Enviar foto')+btn('Voltar ao produto',`editProduct('${id}',${p.type==='kit'})`,'secondary'))}
@@ -141,8 +143,25 @@ function saveOrder(event) {
 }
 function confirmOrder(id,reopen=true,rank) {
   const order=O(id);
-  if (order.items.some(item=>P(item.id)?.type==='kit'&&(!item.parts.length||!P(item.id).parts.length))) {
-    return toast('Configure os componentes em Kits e salve a revisão do orçamento antes de confirmar.');
+  const kits=order.items.filter(item=>P(item.id)?.type==='kit');
+  const missing=kits.filter(item=>{
+    const components=P(item.id).parts;
+    return !components.length||components.some(part=>{
+      const product=P(part.id);
+      return !product?.active||![item.mode,'ambos'].includes(product.mode);
+    });
+  });
+  const actions='<div class="actions">'+btn('Voltar ao pedido',orderAction(id),'secondary')+'</div>';
+  if (missing.length) {
+    const links=missing.map(item=>'<div class="line"><strong>'+esc(item.name)+'</strong>'+
+      btn('Configurar kit',"openKitForOrder('"+item.id+"','"+id+"')",'secondary')+'</div>').join('');
+    return modal('Confira os kits antes de confirmar',
+      '<p>Confira as peças físicas do kit e se estão ativas para esta modalidade. A confirmação também verifica o estoque para as datas escolhidas.</p>'+links+actions);
+  }
+  if (kits.some(item=>!item.parts.length)) {
+    return modal('Atualizar a composição no orçamento',
+      '<p>As peças dos kits já estão cadastradas. Atualize o orçamento com essa composição e confira antes de confirmar.</p>'+
+      btn('Atualizar orçamento',"refreshOrderKits('"+id+"')")+actions);
   }
   const periodError=order.items.some(item=>item.mode==='locacao')&&rentalPeriodError(order.start,order.end,true);
   if (periodError) {
@@ -156,6 +175,15 @@ function confirmOrder(id,reopen=true,rank) {
   if (!confirm('Confirmar pedido e comprometer o estoque?')) return;
   write('confirmar',{pedido_id:id,...(rank===undefined?{}:{ordem_crm:rank})},'Pedido confirmado',reopen?()=>openOrder(id):null);
 }
+function refreshOrderKits(id) {
+  const order=O(id);
+  write('salvar_orcamento',orderPayload(order,db.products),'Composição atualizada',()=>openOrder(id));
+}
+function openKitForOrder(kitId,orderId) {
+  editProduct(kitId,true);
+  productDraft.returnOrderId=orderId;
+  productForm();
+}
 function saveConfirmPeriod(event,id,reopen=true,rank) {
   event.preventDefault();
   const values=fdata(event), error=rentalPeriodError(values.start,values.end,true);
@@ -165,7 +193,7 @@ function saveConfirmPeriod(event,id,reopen=true,rank) {
 }
 function statusChange(id,status,reopen=true,rank) {
   const order=O(id), actions={negociacao:'negociar',perdido:'perder',cancelado:'cancelar',em_execucao:'retirar',finalizado:'finalizar_venda'};
-  if (status==='confirmado') return confirmOrder(id,reopen);
+  if (status==='confirmado') return confirmOrder(id,reopen,rank);
   if (!actions[status]) return;
   const data={pedido_id:id,...(rank===undefined?{}:{ordem_crm:rank})};
   if (status==='em_execucao'&&!confirm('Registrar que os produtos foram efetivamente retirados?')) return;
