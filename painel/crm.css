@@ -8,10 +8,8 @@
 .crm-indicator {
   display: grid;
   gap: 3px;
-  padding: 10px 14px;
-  background: var(--white);
-  border: 1px solid var(--line);
-  border-radius: 10px;
+  padding: 8px 12px;
+  border-inline-start: 2px solid var(--line);
 }
 
 .crm-indicator span, .crm-card-meta { color: #51655b; font-size: .86rem; }
@@ -19,6 +17,7 @@
 .crm-mode, .crm-quick, .crm-controls-footer { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .crm-mode { margin-bottom: 14px; }
 .crm-mode [aria-pressed="true"] { background: var(--green); color: var(--white); }
+.crm-controls { padding: 12px 14px; }
 .crm-controls-footer { justify-content: space-between; margin-top: 8px; }
 
 .crm-filters {
@@ -36,12 +35,17 @@
 }
 
 .crm-lane {
-  padding: 10px;
-  min-height: 122px;
+  padding: 9px 4px;
+  min-height: 96px;
   border: 2px solid transparent;
-  border-radius: 12px;
-  background: var(--green2);
+  border-top: 3px solid var(--lane-accent, #708078);
+  border-radius: 4px;
 }
+.crm-lane[data-crm-stage="negociacao"] { --lane-accent: #608475; }
+.crm-lane[data-crm-stage="aguardando_pagamento"] { --lane-accent: #ac7d31; }
+.crm-lane[data-crm-stage="confirmado"] { --lane-accent: #365e4e; }
+.crm-lane[data-crm-stage="em_execucao"] { --lane-accent: #527f83; }
+.crm-lane[data-crm-stage="encerrados"] { --lane-accent: #8a817a; }
 .crm-lane.crm-drop-ready { border-color: var(--green); }
 .crm-lane h2 { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 9px; font-size: .98rem; }
 .crm-lane > p { margin: 0; }
@@ -62,7 +66,7 @@
 .crm-card-meta { display: flex; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
 .crm-card-meta strong { color: var(--ink); }
 .crm-card .tag + .tag { margin-left: 5px; }
-.crm-quick { gap: 2px 7px; margin-top: 7px; }
+.crm-quick { gap: 2px 7px; margin-top: 9px; padding-top: 5px; border-top: 1px solid var(--line); }
 .crm-quick a { font-size: .88rem; color: var(--green); text-decoration: underline; }
 .crm-move { display: flex; gap: 5px; margin-top: 7px; }
 .crm-move select { flex: 1; width: auto; min-width: 0; }

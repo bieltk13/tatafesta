@@ -135,11 +135,11 @@ function crmView() {
     'onchange="crmChangeFilter(this)"','crm-'+key)).join('');
   const viewButton=(mode,label)=>`<button type="button" class="secondary" aria-pressed="${crmMode===mode}" onclick="crmSetMode('${mode}')">${label}</button>`;
   return head('Comercial','CRM / Negociações','Acompanhe os orçamentos do site e as negociações pelo WhatsApp.',
-    btn(ic('plus')+' Novo orçamento','editOrder()')+btn('Abrir agenda',"go('agenda')",'secondary'))+
+    btn(ic('plus')+' Novo orçamento','editOrder()'))+
     `<div class="crm-indicators" aria-label="Indicadores do CRM">${crmIndicators(db.orders).map(([label,value])=>
       `<div class="crm-indicator"><span>${label}</span><strong>${value}</strong></div>`).join('')}</div>
     <div class="panel crm-controls">
-      <div class="crm-mode" role="group" aria-label="Visualização">${viewButton('kanban','Kanban')}${viewButton('lista','Lista')}</div>
+      <div class="crm-mode" role="group" aria-label="Visualização">${viewButton('kanban','Kanban')}${viewButton('lista','Lista')}${btn('Abrir agenda',"go('agenda')",'secondary')}</div>
       <div class="crm-filters">
         ${field('Buscar por nome, telefone ou número','search',crmFilters.search,'search','oninput="crmChangeFilter(this)"','crm-search')}
         ${selectFilters}
