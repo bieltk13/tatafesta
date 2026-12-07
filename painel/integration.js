@@ -139,7 +139,7 @@ function saveOrder(event) {
   }
   write('salvar_orcamento',payload,'Orçamento salvo',result=>openOrder(result.id));
 }
-function confirmOrder(id) {
+function confirmOrder(id,reopen=true) {
   const order=O(id);
   if (order.items.some(item=>P(item.id)?.type==='kit'&&(!item.parts.length||!P(item.id).parts.length))) {
     return toast('Configure os componentes em Kits e salve a revisão do orçamento antes de confirmar.');
@@ -149,23 +149,23 @@ function confirmOrder(id) {
     const fields=field('Retirada','start',order.start,'datetime-local','required')+
       field('Devolução','end',order.end,'datetime-local','required');
     modal('Completar período da locação', '<p>'+esc(periodError)+'</p>'+
-      form("saveConfirmPeriod(event,'"+id+"')",fields,'Salvar período e confirmar')+
+      form("saveConfirmPeriod(event,'"+id+"',"+reopen+")",fields,'Salvar período e confirmar')+
       btn('Voltar ao pedido',orderAction(id),'secondary'));
     return;
   }
   if (!confirm('Confirmar pedido e comprometer o estoque?')) return;
-  write('confirmar',{pedido_id:id},'Pedido confirmado',()=>openOrder(id));
+  write('confirmar',{pedido_id:id},'Pedido confirmado',reopen?()=>openOrder(id):null);
 }
-function saveConfirmPeriod(event,id) {
+function saveConfirmPeriod(event,id,reopen=true) {
   event.preventDefault();
   const values=fdata(event), error=rentalPeriodError(values.start,values.end,true);
   if (error) return toast(error);
   write('confirmar',{pedido_id:id,retirada:toISO(values.start),devolucao:toISO(values.end)},
-    'Pedido confirmado',()=>openOrder(id));
+    'Pedido confirmado',reopen?()=>openOrder(id):null);
 }
-function statusChange(id,status) {
+function statusChange(id,status,reopen=true) {
   const order=O(id), actions={negociacao:'negociar',perdido:'perder',cancelado:'cancelar',em_execucao:'retirar',finalizado:'finalizar_venda'};
-  if (status==='confirmado') return confirmOrder(id);
+  if (status==='confirmado') return confirmOrder(id,reopen);
   if (!actions[status]) return;
   const data={pedido_id:id};
   if (status==='em_execucao'&&!confirm('Registrar que os produtos foram efetivamente retirados?')) return;
@@ -176,7 +176,7 @@ function statusChange(id,status) {
       data.repor_venda=true;
     }
   }
-  write(actions[status],data,'Pedido atualizado',()=>openOrder(id));
+  write(actions[status],data,'Pedido atualizado',reopen?()=>openOrder(id):null);
 }
 function returnModal(id) {
   const order = O(id);
@@ -245,7 +245,7 @@ function saveAccount(e){e.preventDefault();const f=fdata(e);run(async()=>{const 
 function rescheduleModal(id){const o=O(id);modal('Reagendar pedido #'+o.number,`<p>Os itens e pagamentos serão mantidos. O estoque será conferido para o novo período.</p>`+form(`saveReschedule(event,'${id}')`,field('Data da festa','event',o.event,'date')+field('Nova retirada','start',o.start,'datetime-local','required')+field('Nova devolução','end',o.end,'datetime-local','required'),'Salvar período'))}
 function saveReschedule(e,id){e.preventDefault();const f=fdata(e);const error=rentalPeriodError(f.start,f.end,true);if(error)return toast(error);write('reagendar',{pedido_id:id,retirada:toISO(f.start),devolucao:toISO(f.end),evento_em:toISO(f.event)},'Locação reagendada',()=>openOrder(id))}
 // Atualização automática das novas oportunidades sem interromper formulários abertos.
-async function refreshIfChanged(){if(!logged||!client||busy||document.hidden||!['dashboard','crm','orders','agenda'].includes(page)||document.getElementById('modal').classList.contains('show')||['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName))return;try{const {data,error}=await client.from('pedidos').select('id,atualizado_em').order('atualizado_em',{ascending:false}).order('id',{ascending:false}).limit(1);if(error)return;const fingerprint=data.length?data[0].id+':'+data[0].atualizado_em:'';if(fingerprint!==db.orderVersion)await run(async()=>{await loadDB();render();toast('Novos dados do CRM sincronizados')})}catch{/* conexão temporariamente indisponível; botão Atualizar permanece disponível */}}
+async function refreshIfChanged(){if(!logged||!client||busy||draggedOrder||document.hidden||!['dashboard','crm','orders','agenda'].includes(page)||document.getElementById('modal').classList.contains('show')||['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName))return;try{const {data,error}=await client.from('pedidos').select('id,atualizado_em').order('atualizado_em',{ascending:false}).order('id',{ascending:false}).limit(1);if(error)return;const fingerprint=data.length?data[0].id+':'+data[0].atualizado_em:'';if(fingerprint!==db.orderVersion)await run(async()=>{await loadDB();render();toast('Novos dados do CRM sincronizados')})}catch{/* conexão temporariamente indisponível; botão Atualizar permanece disponível */}}
 setInterval(()=>{
   if (logged&&page==='agenda'&&!busy&&!document.hidden&&!document.getElementById('modal').classList.contains('show')&&
       !document.getElementById('content').contains(document.activeElement)) renderContent();
