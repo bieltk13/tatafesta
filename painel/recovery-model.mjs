@@ -1,0 +1,2 @@
+export function validPublicConfig(c){try{const u=new URL(c.url);if(u.protocol!=='https:'||u.username||u.password)return false;if(c.key.startsWith('sb_publishable_'))return true;return c.key.split('.').length===3&&JSON.parse(atob(c.key.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).role==='anon'}catch{return false}}
+export function validatePassword(a,b){if(typeof a!=='string'||a.length<12)throw Error('Use pelo menos 12 caracteres.');if(a!==b)throw Error('As senhas não coincidem.');return a;}

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="referrer" content="no-referrer">
+  <title>Tatá Festa Fácil | Alteração de e-mail</title>
+  <style>
+    body { margin: 5vh auto; padding: 1.5rem; max-width: 32rem; background: #f7f7f3; color: #28342f; font: 1rem/1.5 system-ui, sans-serif; }
+    a { color: #365e4e; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Alteração de e-mail</h1>
+    <p id="status">Se ainda houver uma confirmação pendente, siga o link enviado ao outro endereço. Depois de concluir, entre no painel com o novo e-mail.</p>
+    <a href="./">Voltar ao painel</a>
+  </main>
+  <script>
+    const params = new URLSearchParams(location.search);
+    const fragment = new URLSearchParams(location.hash.slice(1));
+    if (params.has('error') || fragment.has('error')) {
+      document.getElementById('status').textContent = 'O link não pôde ser confirmado. Volte ao painel e solicite outro, se necessário.';
+    }
+    history.replaceState(null, '', location.pathname);
+  </script>
+</body>
+</html>
