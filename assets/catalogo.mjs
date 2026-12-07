@@ -7,7 +7,7 @@ let api,client,references=[],products=new Map(),cart=new Map(),quoteReady=false,
 const items=()=>[...cart.values()].sort((a,b)=>keyOf(a.produto_id,a.modalidade).localeCompare(keyOf(b.produto_id,b.modalidade)));
 function message(s){$('feedback').textContent=s}
 function clearCheck(){revision++;$('availability').textContent=''}
-function buttons(){const has=cart.size>0;$('submit').disabled=!quoteReady||!ready||!has||busy;$('check').disabled=!ready||!has||busy;for(const e of $('form').querySelectorAll('input'))e.disabled=busy;for(const e of document.querySelectorAll('#tc-products button,#tc-items button,#tc-items input'))e.disabled=busy||!$('result').hidden;}
+function buttons(){const has=cart.size>0,locked=busy||!$('result').hidden;$('submit').disabled=!quoteReady||!ready||!has||locked;$('check').disabled=!ready||!has||locked;for(const e of $('form').querySelectorAll('input'))e.disabled=locked;for(const e of document.querySelectorAll('#tc-products button,#tc-items button,#tc-items input'))e.disabled=locked;}
 function renderCart(){const list=items();$('items').replaceChildren();$('empty').hidden=!!list.length;$('total').textContent=money(quoteTotal(list,products));const rental=list.some(i=>i.modalidade==='locacao');$('period').hidden=!rental;$('start').required=$('end').required=rental;for(const i of list){const p=products.get(i.produto_id),row=el('div',undefined,'tc-line'),a=el('div',`${p.nome} · ${i.modalidade==='locacao'?'Locação':'Venda'}`),control=el('div',undefined,'tc-line-actions'),qty=el('input');qty.type='number';qty.min=1;qty.max=100;qty.value=i.quantidade;qty.setAttribute('aria-label','Quantidade '+p.nome);qty.addEventListener('change',()=>{if(Number.isInteger(+qty.value)&&+qty.value>=1&&+qty.value<=100)i.quantidade=+qty.value;clearCheck();renderCart()});const remove=el('button','Remover','tc-secondary');remove.type='button';remove.onclick=()=>{cart.delete(keyOf(i.produto_id,i.modalidade));clearCheck();renderCart()};control.append(qty,el('span',money(price(p,i.modalidade)*i.quantidade)),remove);row.append(a,control);$('items').append(row)}buttons()}
 function safePhoto(v){return typeof v==='string'&&/^https:\/\/dcdn-us\.mitiendanube\.com\/stores\/006\/797\/699\/products\/[A-Za-z0-9_-]+\.webp$/.test(v)?v:null}
 function productPhoto(p){const first=p.imagens?.[0],url=first?.caminho?api.urlFoto(first.caminho):safePhoto(p.foto);if(!url)return el('div','Sem foto cadastrada','tc-photo');const img=el('img',undefined,'tc-photo');img.loading='lazy';img.alt=first?.alt||p.nome;img.src=url;img.onerror=()=>{const fallback=safePhoto(p.foto);if(fallback&&img.src!==fallback){img.src=fallback;return}img.replaceWith(el('div','Foto indisponível','tc-photo'))};return img}
@@ -30,7 +30,7 @@ function prepareWhatsAppTab() {
 }
 async function submit(event) {
   event.preventDefault();
-  if (busy || !quoteReady || !ready) return;
+  if (busy || !quoteReady || !ready || !$('result').hidden) return;
   let data;
   try {
     data = payload({items:items(),name:$('name').value,tel:$('phone').value,start:$('start').value,
@@ -47,6 +47,7 @@ async function submit(event) {
   }
   // Reserve a tab from the user gesture; load WhatsApp only after the CRM confirms.
   const tab = prepareWhatsAppTab();
+  clearCheck();
   busy = true;
   buttons();
   let result;

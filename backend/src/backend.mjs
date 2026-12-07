@@ -5,10 +5,11 @@ export function criarBackend(supabase) {
   const rpc = async (nome,args={}) => unwrap(await supabase.rpc(nome,args));
   const uuid = () => globalThis.crypto.randomUUID();
   const operacao = (acao,dados,chave=uuid()) => rpc('operacao_admin',{p_acao:acao,p_dados:dados,p_chave:chave});
+  const logout = () => supabase.auth.signOut({scope:'local'});
   const login = async (email,password) => {
     const data = unwrap(await supabase.auth.signInWithPassword({email,password}));
     try { const ok = await rpc('equipe_ativa'); if (!ok) throw new Error('Acesso administrativo não autorizado'); return data.user; }
-    catch (e) { await supabase.auth.signOut(); throw e; }
+    catch (e) { await logout(); throw e; }
   };
   const tabelas = new Set(['perfis','configuracoes','categorias','produtos','produto_imagens','kit_componentes','clientes','pedidos','pedido_itens','pedido_componentes','historico_pedidos','movimentacoes_estoque','reservas','devolucoes','indisponibilidades','pagamentos','auditoria','v_estoque_fisico','v_financeiro_operacional']);
   const listar = async (tabela,{offset=0,limite=100}={}) => {
@@ -16,7 +17,7 @@ export function criarBackend(supabase) {
     return unwrap(await supabase.from(tabela).select('*').range(offset,offset+limite-1));
   };
   const solicitarOrcamento = async (dados,captcha) => {
-    const response = await supabase.functions.invoke('orcamento',{body:{dados,captcha}});
+    const response = await supabase.functions.invoke('orcamento',{body:{dados,captcha},timeout:20_000});
     if(response.error){let detail;try{detail=await response.error.context?.json()}catch{}throw Error(detail?.erro||response.error.message||'Falha ao registrar orçamento');}
     const res=unwrap(response);
     if (!res.whatsapp || !/^\+[1-9]\d{7,14}$/.test(res.whatsapp)) return {...res,whatsappUrl:null};
@@ -47,5 +48,5 @@ export function criarBackend(supabase) {
     catch(e) { /* Não apaga automaticamente: a RPC pode ter sido concluída mesmo com falha de rede. */ throw new Error(`Verifique o cadastro da foto antes de limpar ${caminho}: ${e.message}`); }
   };
   const removerFoto = async (id,caminho) => { await operacao('remover_imagem',{id}); unwrap(await bucket().remove([caminho])); };
-  return {login,logout:()=>supabase.auth.signOut(),sessao:()=>supabase.auth.getSession(),listar,operacao, catalogo:()=>rpc('catalogo_publico'),disponibilidade:(id,inicio,fim)=>rpc('consultar_disponibilidade',{p_produto:id,p_inicio:inicio,p_fim:fim}),alertasEstoque:()=>rpc('alertas_estoque'),solicitarOrcamento,enviarFoto,removerFoto,urlFoto:(path)=>bucket().getPublicUrl(path).data.publicUrl, novaChave:uuid};
+  return {login,logout,sessao:()=>supabase.auth.getSession(),listar,operacao, catalogo:()=>rpc('catalogo_publico'),disponibilidade:(id,inicio,fim)=>rpc('consultar_disponibilidade',{p_produto:id,p_inicio:inicio,p_fim:fim}),alertasEstoque:()=>rpc('alertas_estoque'),solicitarOrcamento,enviarFoto,removerFoto,urlFoto:(path)=>bucket().getPublicUrl(path).data.publicUrl, novaChave:uuid};
 }
