@@ -14,6 +14,74 @@ function productPhoto(p){const first=p.imagens?.[0],url=first?.caminho?api.urlFo
 function renderReferences(q,cat,mode){const wrap=$('references'),grid=$('reference-grid');if(!wrap||!grid)return;grid.replaceChildren();const filtered=references.filter(p=>!products.has(p.id)&&(!cat||p.categoria_id===cat)&&mode!=='venda'&&p.nome.toLocaleLowerCase('pt-BR').includes(q));wrap.hidden=!filtered.length;for(const p of filtered){const card=el('article',undefined,'tc-product tc-reference-card');card.append(productPhoto(p),el('h3',p.nome),el('p',`Valor de referência: ${money(p.preco_locacao)}`),el('p','Disponibilidade a confirmar','tc-reference-note'));grid.append(card)}}
 function renderProducts(){const q=$('search').value.toLocaleLowerCase('pt-BR').trim(),cat=$('category').value,mode=$('mode').value;const filtered=[...products.values()].filter(p=>(!cat||p.categoria_id===cat)&&(!mode||modes(p).includes(mode))&&`${p.nome} ${p.descricao||''}`.toLocaleLowerCase('pt-BR').includes(q));$('products').replaceChildren();for(const p of filtered){const card=el('article',undefined,'tc-product');card.append(productPhoto(p));card.append(el('h3',p.nome),el('p',p.descricao||''),el('p',p.tipo==='kit'?'Kit de decoração':'Produto individual'));for(const m of modes(p).filter(m=>!mode||m===mode)){const b=el('button',`${m==='locacao'?'Alugar':'Comprar'} · ${money(price(p,m))}`,'btn');b.type='button';b.onclick=()=>{if(busy||!$('result').hidden)return;const k=keyOf(p.id,m),i=cart.get(k);if(i){if(i.quantidade<100)i.quantidade++}else if(cart.size<50)cart.set(k,{produto_id:p.id,modalidade:m,quantidade:1});else return message('Limite de 50 itens por orçamento.');clearCheck();renderCart();message('Adicionado ao orçamento.');};card.append(b)}$('products').append(card)}if(!filtered.length)$('products').append(el('p','Nenhum produto disponível para orçamento online com estes filtros.'));renderReferences(q,cat,mode);buttons()}
 async function check(){const v=++revision;try{const list=items(),dates=period(list,$('start').value,$('end').value);$('availability').textContent='Consultando…';const {data,error}=await client.rpc('consultar_carrinho',{p_itens:list,p_inicio:dates.retirada,p_fim:dates.devolucao});if(v!==revision)return;if(error)throw Error('Não foi possível consultar. Verifique a configuração.');$('availability').textContent=data?'Disponível neste momento. A reserva depende da confirmação.':'Um ou mais itens não estão disponíveis nas quantidades solicitadas.'}catch(e){if(v===revision)$('availability').textContent=e.message}}
-async function submit(e){e.preventDefault();if(busy||!quoteReady||!ready)return;let data;try{data=payload({items:items(),name:$('name').value,tel:$('phone').value,start:$('start').value,end:$('end').value,event:$('event').value,consent:$('consent').checked,chave:''});const sig=JSON.stringify(data);if(attempt&&attempt.sig!==sig){if(!confirm('Existe uma tentativa anterior sem confirmação. Alterar os dados pode gerar um novo orçamento. Continuar?'))return;attempt=null}attempt??={sig,key:crypto.randomUUID()};data.chave=attempt.key}catch(err){return message(err.message)}busy=true;buttons();message('Verificando a solicitação…');try{const proof=await prepararProva(cfg,data.chave);message('Registrando orçamento…');const res=await api.solicitarOrcamento(data,proof);$('form').hidden=true;$('result').hidden=false;$('result-info').textContent=`#${res.numero} · ${money(res.total)}. ${res.whatsappUrl?'Clique abaixo para enviar a mensagem.':'WhatsApp ainda não configurado. Guarde o número do orçamento.'}`;if(res.whatsappUrl){$('whatsapp').href=res.whatsappUrl;$('whatsapp').hidden=false}attempt=null;message('');}catch(err){message('Não foi possível confirmar o registro. Tente novamente com os mesmos dados. '+(err.message||''))}finally{busy=false;buttons()}}
+function prepareWhatsAppTab() {
+  if (window.TATA_DEMO === true) return null;
+  try {
+    const tab = window.open('about:blank', '_blank');
+    if (tab) {
+      tab.opener = null;
+      tab.document.title = 'Registrando orçamento';
+      tab.document.body.textContent = 'Registrando seu orçamento. Aguarde para abrir o WhatsApp.';
+    }
+    return tab;
+  } catch {
+    return null;
+  }
+}
+async function submit(event) {
+  event.preventDefault();
+  if (busy || !quoteReady || !ready) return;
+  let data;
+  try {
+    data = payload({items:items(),name:$('name').value,tel:$('phone').value,start:$('start').value,
+      end:$('end').value,event:$('event').value,consent:$('consent').checked,chave:''});
+    const sig = JSON.stringify(data);
+    if (attempt && attempt.sig !== sig) {
+      if (!confirm('Existe uma tentativa anterior sem confirmação. Alterar os dados pode gerar um novo orçamento. Continuar?')) return;
+      attempt = null;
+    }
+    attempt ??= {sig,key:crypto.randomUUID()};
+    data.chave = attempt.key;
+  } catch (error) {
+    return message(error.message);
+  }
+  // Reserve a tab from the user gesture; load WhatsApp only after the CRM confirms.
+  const tab = prepareWhatsAppTab();
+  busy = true;
+  buttons();
+  let result;
+  try {
+    message('Verificando a solicitação…');
+    const proof = await prepararProva(cfg,data.chave);
+    message('Registrando orçamento…');
+    result = await api.solicitarOrcamento(data,proof);
+  } catch (error) {
+    tab?.close();
+    message('Não foi possível confirmar o registro. Tente novamente com os mesmos dados. '+(error.message||''));
+  } finally {
+    busy = false;
+    buttons();
+  }
+  if (!result) return;
+  attempt = null;
+  $('form').hidden = true;
+  $('result').hidden = false;
+  const whatsapp = $('whatsapp');
+  $('result-info').textContent = `#${result.numero} · ${money(result.total)}. ${result.whatsappUrl
+    ? 'Se o WhatsApp não abrir, use o botão abaixo.' : 'WhatsApp ainda não configurado. Guarde o número do orçamento.'}`;
+  message('');
+  buttons();
+  if (!result.whatsappUrl) {
+    tab?.close();
+    return;
+  }
+  whatsapp.href = result.whatsappUrl;
+  whatsapp.hidden = false;
+  if (window.TATA_DEMO === true) {
+    whatsapp.click();
+  } else if (tab && !tab.closed) {
+    try { tab.location.replace(result.whatsappUrl); } catch { tab.close(); }
+  }
+}
 async function init(){try{if(!validConfig(cfg))throw Error('Catálogo ainda não configurado.');const {createClient}=await import('../painel/vendor/supabase.mjs');client=createClient(cfg.url,cfg.key,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false,storageKey:'tata-publico'}});api=criarBackend(client);const data=await api.catalogo();window.tataSetPhone?.(data.empresa?.whatsapp);products=new Map(data.produtos.map(p=>[p.id,p]));try{const refs=await client.rpc('vitrine_referencia');if(!refs.error&&Array.isArray(refs.data))references=refs.data}catch{}for(const c of data.categorias){const o=el('option',c.nome);o.value=c.id;$('category').append(o)}$('privacy').textContent=data.empresa?.politica_privacidade||'Política de privacidade ainda não cadastrada.';$('rules').textContent=data.empresa?.regras_locacao||'Combine as condições pelo WhatsApp.';$('status').textContent=products.size?'Selecione as decorações desejadas.':'Confira as referências abaixo. A disponibilidade para orçamento online está sendo atualizada.';ready=true;renderProducts();renderCart();if(!data.empresa?.politica_privacidade||!/^\+[1-9]\d{7,14}$/.test(data.empresa?.whatsapp||'')){message('A loja ainda está configurando o atendimento e a privacidade.');return}quoteReady=true;buttons();$('captcha').textContent='Verificação de segurança automática ao enviar.'}catch(e){$('status').textContent=ready?'Catálogo disponível. Orçamentos temporariamente indisponíveis.':e.message;message(e.message)}}
 for(const id of ['search','category','mode'])$(id).addEventListener('input',renderProducts);for(const id of ['start','end'])$(id).addEventListener('input',clearCheck);$('check').onclick=check;$('form').onsubmit=submit;$('new').onclick=()=>{cart.clear();$('form').reset();$('form').hidden=false;$('result').hidden=true;$('whatsapp').hidden=true;$('whatsapp').removeAttribute('href');clearCheck();renderCart();message('')};init();

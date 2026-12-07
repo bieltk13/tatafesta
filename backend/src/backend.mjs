@@ -20,9 +20,21 @@ export function criarBackend(supabase) {
     if(response.error){let detail;try{detail=await response.error.context?.json()}catch{}throw Error(detail?.erro||response.error.message||'Falha ao registrar orçamento');}
     const res=unwrap(response);
     if (!res.whatsapp || !/^\+[1-9]\d{7,14}$/.test(res.whatsapp)) return {...res,whatsappUrl:null};
-    const linhas = res.itens.map(i=>`${i.quantidade}× ${i.nome} (${i.modalidade})`);
-    const valor = Number(res.total).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
-    const mensagem = [`Olá! Gostaria de negociar o orçamento #${res.numero}.`,...linhas,`Total estimado: ${valor}`,dados.retirada?`Retirada: ${new Date(dados.retirada).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})}`:'',dados.devolucao?`Devolução: ${new Date(dados.devolucao).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})}`:''].filter(Boolean).join('\n');
+    const money = new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
+    const date = new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeZone:'America/Sao_Paulo'});
+    const dateTime = new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Sao_Paulo'});
+    const linhas = res.itens.map(item =>
+      `${item.quantidade}× ${item.nome} (${item.modalidade === 'locacao' ? 'locação' : 'venda'}) · ${money.format(item.preco)} por unidade · ${money.format(item.quantidade * item.preco)} no item`);
+    const mensagem = [
+      `Olá! Gostaria de negociar o orçamento #${res.numero}.`,
+      `Nome: ${dados.nome}`,
+      `Telefone: ${dados.telefone}`,
+      ...linhas,
+      `Data do evento: ${dados.evento_em ? date.format(new Date(dados.evento_em)) : 'não informada'}`,
+      ...(dados.retirada ? [`Retirada: ${dateTime.format(new Date(dados.retirada))}`] : []),
+      ...(dados.devolucao ? [`Devolução: ${dateTime.format(new Date(dados.devolucao))}`] : []),
+      `Total estimado: ${money.format(res.total)}`
+    ].join('\n');
     return {...res,whatsappUrl:`https://wa.me/${res.whatsapp.slice(1)}?text=${encodeURIComponent(mensagem)}`};
   };
   const bucket = () => supabase.storage.from('produto-fotos');
