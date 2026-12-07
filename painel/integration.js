@@ -178,6 +178,10 @@ function statusChange(id,status,reopen=true,rank) {
   }
   write(actions[status],data,'Pedido atualizado',reopen?()=>openOrder(id):null);
 }
+function toggleOrderArchive(id,archive) {
+  if (!confirm(archive?'Arquivar este pedido e manter o histórico?':'Restaurar este pedido para a lista correspondente à sua situação?')) return;
+  write(archive?'arquivar_pedido':'restaurar_pedido',{pedido_id:id},archive?'Pedido arquivado':'Pedido restaurado');
+}
 function returnModal(id) {
   const order = O(id);
   const pending = db.reservations.filter(reservation =>

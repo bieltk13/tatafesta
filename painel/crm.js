@@ -95,6 +95,18 @@ function crmQuickActions(order) {
   </div>${movable}`;
 }
 
+function crmNextAction(order) {
+  if(order.status==='orcamento')return 'Próxima ação: iniciar negociação';
+  if(order.status==='negociacao')return order.awaitingPayment?'Próxima ação: acompanhar o pagamento':'Próxima ação: revisar o orçamento';
+  if(order.status==='confirmado'&&order.items.some(item=>item.mode==='locacao')) {
+    const now=localTime(new Date());
+    return order.start&&order.start<now?'Retirada pendente':'Próxima ação: registrar retirada';
+  }
+  if(order.status==='em_execucao')return 'Próxima ação: conferir devolução';
+  if(order.status==='confirmado')return 'Próxima ação: registrar entrega';
+  return balance(order)>0&&order.status==='finalizado'?'Próxima ação: registrar saldo recebido':'';
+}
+
 function crmCard(order) {
   const client=C(order.client), movable=true;
   const rental=order.status==='confirmado'?'Reserva confirmada':order.status==='em_execucao'?(order.end<=localTime(new Date())?'Aguardando devolução':'Locação em andamento'):'';
@@ -103,6 +115,7 @@ function crmCard(order) {
     <div class="crm-card-meta"><span>#${order.number}</span></div>
     <h3>${esc(client.name)}</h3>
     <p class="crm-products">${products||'Sem itens'}</p>
+    <p class="sub">${crmNextAction(order)}</p>
     <p class="crm-card-meta"><span>Evento ${date(order.event)}</span><strong>${money(total(order))}</strong></p>
     <div>${rental?tag(rental,'green'):''}${crmOpenStages.includes(crmStage(order))?'':crmFinancial(order)}${crmStage(order)==='encerrados'?tag(order.status):''}</div>
     ${crmQuickActions(order)}
