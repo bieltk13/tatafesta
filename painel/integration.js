@@ -87,7 +87,23 @@ function saveBlock(e){e.preventDefault();const f=fdata(e);write('bloquear_estoqu
 function releaseBlock(id){if(confirm('Liberar este bloqueio?'))write('liberar_bloqueio',{id},'Bloqueio liberado')}
 function saveOrder(e){e.preventDefault();captureDraft();if(!draft.client||!draft.items.length)return toast('Selecione cliente e itens.');if(draft.items.some(i=>i.mode==='locacao')&&(!draft.start||!draft.end||draft.start>=draft.end))return toast('Informe o período da locação.');if(draft.signal>total(draft)||total(draft)<0)return toast('Confira sinal, desconto e total.');write('salvar_orcamento',orderPayload(draft,db.products),'Orçamento salvo',r=>openOrder(r.id))}
 function statusChange(id,s){const o=O(id),actions={negociacao:'negociar',perdido:'perder',confirmado:'confirmar',cancelado:'cancelar',em_execucao:'retirar',finalizado:'finalizar_venda'};if(!actions[s])return;const data={pedido_id:id};if(s==='confirmado'&&!confirm('Confirmar pedido e comprometer o estoque?'))return;if(s==='cancelado'){if(!confirm('Cancelar pedido? Pagamentos não serão estornados automaticamente.'))return;data.repor_venda=o.status==='confirmado'&&o.items.some(i=>i.mode==='venda')?confirm('Os itens vendidos estão fisicamente de volta ao estoque ou ainda não foram entregues? Confirme apenas após conferir.'):false;if(o.status==='confirmado'&&o.items.some(i=>i.mode==='venda')&&!data.repor_venda)return toast('Cancelamento interrompido: confirme a reposição física.')}write(actions[s],data,'Pedido atualizado',()=>openOrder(id))}
-function returnModal(id){const o=O(id),rs=db.reservations.filter(r=>r.orderId===id&&r.status==='retirada'&&r.remaining>0);modal('Devolução · #'+o.number,`<p class="muted">Registre uma condição e quantidade por vez. O pedido encerra após a conferência de todas as unidades.</p>`+rs.map(r=>panel(esc(r.name),`<p>Restam ${r.remaining} de ${r.q} unidades.</p>`+form(`saveReturn(event,'${id}','${r.id}')`,field('Quantidade','q',r.remaining,'number',`min="1" max="${r.remaining}" step="1" required`)+select('Condição','condition','ok',[['ok','Em boas condições'],['avariado','Avariado'],['perdido','Perdido']])+area('Observações','notes',''),'Registrar conferência'))).join('')+(!rs.length?'<p>Sem itens pendentes.</p>':'')+btn('Voltar ao pedido',`openOrder('${id}')`,'secondary'))}
+function returnModal(id) {
+  const order = O(id);
+  const pending = db.reservations.filter(reservation =>
+    reservation.orderId === id && reservation.status === 'retirada' && reservation.remaining > 0);
+  const conditions = [['ok','Em boas condições'],['avariado','Avariado'],['perdido','Perdido']];
+  const components = pending.map(reservation => {
+    const fields = field('Quantidade','q',reservation.remaining,'number',
+      `min="1" max="${reservation.remaining}" step="1" required`,'f-q-'+reservation.id) +
+      select('Condição','condition','ok',conditions,'','f-condition-'+reservation.id) +
+      area('Observações','notes','','f-notes-'+reservation.id);
+    return panel(esc(reservation.name),`<p>Restam ${reservation.remaining} de ${reservation.q} unidades.</p>` +
+      form(`saveReturn(event,'${id}','${reservation.id}')`,fields,'Registrar conferência'));
+  }).join('');
+  modal('Devolução · #'+order.number,
+    '<p class="muted">Registre uma condição e quantidade por vez. O pedido encerra após a conferência de todas as unidades.</p>' +
+    (components || '<p>Sem itens pendentes.</p>') + btn('Voltar ao pedido',`openOrder('${id}')`,'secondary'));
+}
 function saveReturn(e,id,rid){e.preventDefault();const f=fdata(e);write('devolver',{reserva_id:rid,quantidade:Number(f.q),condicao:f.condition,observacoes:f.notes},'Conferência registrada',()=>O(id).status==='finalizado'?openOrder(id):returnModal(id))}
 const paymentMethods=[['pix','Pix'],['dinheiro','Dinheiro'],['cartao','Cartão'],['transferencia','Transferência'],['outro','Outro']];
 function paymentModal(id){const o=O(id);if(balance(o)<=0)return toast('Não há saldo pendente.');modal('Pagamento · #'+o.number,`<p>Saldo: <b>${money(balance(o))}</b></p><p class="sub">Registre somente valores efetivamente recebidos. A data será a do lançamento no servidor.</p>`+form(`savePayment(event,'${id}')`,field('Valor recebido (R$)','value',balance(o).toFixed(2),'number',`min="0.01" max="${balance(o).toFixed(2)}" step="0.01" required`)+select('Finalidade','type','sinal',[['sinal','Sinal'],['parcela','Parcela'],['saldo','Saldo'],['outro','Outro']])+select('Forma','method','pix',paymentMethods),'Registrar pagamento'))}
