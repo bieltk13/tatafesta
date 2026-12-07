@@ -23,7 +23,58 @@ function saveCategory(e,i){e.preventDefault();const name=fdata(e).name.trim(),ol
 function deleteCategory(i){const c=db.categoryRows[i];if(!c||!confirm(c.ativo?'Desativar categoria? Seus produtos deixarão de aparecer no catálogo público.':'Ativar categoria?'))return;write('salvar_categoria',{id:c.id,nome:c.nome,slug:c.slug,ativo:!c.ativo,ordem:c.ordem},'Categoria atualizada')}
 function saveClient(e,id){e.preventDefault();const f=fdata(e),phone=normalizePhone(f.phone);if(!/^\+[1-9]\d{7,14}$/.test(phone))return toast('Telefone inválido.');if(db.clients.some(c=>c.phone===phone&&c.id!==id))return toast('Telefone já cadastrado. Edite o cadastro existente.');write('salvar_cliente',{...(id?{id}:{}),nome:f.name,telefone:phone,email:f.email,observacoes:f.notes},'Cliente salvo')}
 function productPayload(p){return {id:p.id||null,categoria_id:p.catId||null,sku:p.sku,nome:p.name,descricao:p.description||'',tipo:p.type,modalidade:p.mode,preco_venda:p.sale,preco_locacao:p.rent,ativo:p.active,publicado:p.published,referencia_publica:!!p.referencePublic,...(p.type==='kit'?{componentes:p.parts.map(x=>({produto_id:x.id,quantidade:x.q}))}:{})}}
-function productForm(){const p=productDraft,k=p.type==='kit';modal(p.id?'Editar '+(k?'kit':'produto'):'Cadastrar '+(k?'kit':'produto'),form('saveProduct(event)',field('Nome','name',p.name,'text','required')+field('SKU','sku',p.sku,'text','required')+select('Categoria','catId',p.catId||'', [['','Sem categoria'],...db.categoryRows.map(c=>[c.id,c.nome+(c.ativo?'':' (inativa)')])])+select('Modalidade','mode',p.mode,[['locacao','Locação'],['venda','Venda'],['ambos','Venda e locação']])+field('Preço de locação (R$)','rent',p.rent,'number','min="0" step="0.01" required')+field('Preço de venda (R$)','sale',p.sale,'number','min="0" step="0.01" required')+select('Visibilidade','published',String(p.published),[['true','Publicado'],['false','Oculto']])+area('Descrição','description',p.description||'')+(p.source?select('Vitrine de referências (quando não publicado)','referencePublic',String(!!p.referencePublic),[['true','Exibir referência sem orçamento'],['false','Ocultar referência']])+`<p class="full notice">Importado da loja original. Confira preço, inventário e composição antes de publicar. <a href="${esc(p.source)}" target="_blank" rel="noopener noreferrer">Consultar produto original</a>.</p>`:'')+(k?`<div class="full"><label>Componentes por kit</label>${db.products.filter(x=>x.type==='individual'&&((x.active&&!x.sku.startsWith('DEMO-'))||p.parts?.some(y=>y.id===x.id))).map(x=>`<div class="line"><span>${esc(x.name)}</span><input aria-label="Quantidade ${esc(x.name)}" style="width:86px" type="number" name="part_${x.id}" min="0" max="100" step="1" value="${p.parts?.find(y=>y.id===x.id)?.q||0}"></div>`).join('')}</div>`:'')+`<div class="full notice">${p.id?'Salve as alterações antes de gerenciar as fotos ou ajustar o estoque.':'Após cadastrar, será possível adicionar fotos e registrar a entrada de estoque.'}</div>`)+(p.id?`<div class="actions" style="justify-content:flex-start;margin-top:15px">${btn('Gerenciar fotos',`photoModal('${p.id}')`,'secondary')}${!k?btn('Movimentar estoque',`stockModal('${p.id}')`,'secondary'):''}</div>`:''))}
+function kitComponentFields(kit) {
+  const selected = new Map(kit.parts.map(part => [part.id, part.q]));
+  const items = db.products.filter(item => item.type === 'individual' &&
+    (selected.has(item.id) || (item.active && !item.sku.startsWith('DEMO-'))));
+  if (!items.length) return '<p class="full notice">Cadastre um produto individual e registre o estoque real antes de montar o kit.</p>';
+  const rows = items.map(item => `
+    <div data-kit-component="${esc(slugify(item.name+' '+item.sku))}">
+      <div class="line">
+        <div><label for="part-${item.id}">${esc(item.name)}</label>
+          <small class="muted">${esc(item.sku)} · Estoque físico: ${esc(item.stock)}${item.active?'':' · Arquivado'}</small></div>
+        <input id="part-${item.id}" aria-label="Quantidade ${esc(item.name)}" style="width:86px" type="number"
+          name="part_${item.id}" min="0" max="100" step="1" value="${selected.get(item.id) ?? 0}">
+      </div>
+    </div>`).join('');
+  return `<div class="full" id="kit-components">
+    <label for="kit-component-search">Buscar componente por nome ou SKU</label>
+    <input id="kit-component-search" type="search" oninput="filterKitComponents(this.value)">
+    <p class="sub">Informe a quantidade de cada item por kit. Use zero para remover um componente.</p>
+    ${rows}<p id="kit-components-empty" hidden>Nenhum componente encontrado.</p>
+  </div>`;
+}
+function filterKitComponents(query) {
+  const search = slugify(query);
+  let anyVisible = false;
+  for (const row of document.querySelectorAll('#kit-components [data-kit-component]')) {
+    row.hidden = !row.dataset.kitComponent.includes(search);
+    anyVisible ||= !row.hidden;
+  }
+  document.getElementById('kit-components-empty').hidden = anyVisible;
+}
+function productForm() {
+  const p = productDraft;
+  const isKit = p.type === 'kit';
+  const title = (p.id ? 'Editar ' : 'Cadastrar ') + (isKit ? 'kit' : 'produto');
+  const categories = [['', 'Sem categoria'], ...db.categoryRows.map(c => [c.id, c.nome+(c.ativo?'':' (inativa)')])];
+  const reference = p.source ? select('Vitrine de referências (quando não publicado)', 'referencePublic', String(!!p.referencePublic),
+    [['true','Exibir referência sem orçamento'],['false','Ocultar referência']]) +
+    `<p class="full notice">Importado da loja original. Confira preço, inventário e composição antes de publicar.
+        <a href="${esc(p.source)}" target="_blank" rel="noopener noreferrer">Consultar produto original</a>.</p>` : '';
+  const actions = p.id ? `<div class="actions" style="justify-content:flex-start;margin-top:15px">
+    ${btn('Gerenciar fotos',`photoModal('${p.id}')`,'secondary')}
+    ${isKit?'':btn('Movimentar estoque',`stockModal('${p.id}')`,'secondary')}</div>` : '';
+  const fields = field('Nome','name',p.name,'text','required') + field('SKU','sku',p.sku,'text','required') +
+    select('Categoria','catId',p.catId || '',categories) +
+    select('Modalidade','mode',p.mode,[['locacao','Locação'],['venda','Venda'],['ambos','Venda e locação']]) +
+    field('Preço de locação (R$)','rent',p.rent,'number','min="0" step="0.01" required') +
+    field('Preço de venda (R$)','sale',p.sale,'number','min="0" step="0.01" required') +
+    select('Visibilidade','published',String(p.published),[['true','Publicado'],['false','Oculto']]) +
+    area('Descrição','description',p.description || '') + reference + (isKit ? kitComponentFields(p) : '') +
+    `<div class="full notice">${p.id?'Salve as alterações antes de gerenciar as fotos ou ajustar o estoque.':'Após cadastrar, será possível adicionar fotos e registrar a entrada de estoque.'}</div>`;
+  modal(title, form('saveProduct(event)',fields,'Salvar') + actions);
+}
 function saveProduct(e){e.preventDefault();const f=fdata(e),p=productDraft,k=p.type==='kit';const parts=k?db.products.filter(x=>Number(f['part_'+x.id])>0).map(x=>({id:x.id,q:Number(f['part_'+x.id])})):[];if(k&&!parts.length&&f.published==='true')return toast('Cadastre os componentes reais antes de publicar o kit.');const next={...p,name:f.name,sku:f.sku,catId:f.catId,mode:f.mode,rent:Number(f.rent),sale:Number(f.sale),published:f.published==='true',referencePublic:f.referencePublic==='true',description:f.description,parts};write('salvar_produto',productPayload(next),'Produto salvo',r=>editProduct(r.id,k))}
 function archiveProduct(id){const p=P(id);if(!p)return;if(p.active){if(!confirm('Arquivar e ocultar este produto?'))return;write('arquivar_produto',{id},'Produto arquivado')}else write('salvar_produto',productPayload({...p,active:true,published:false}),'Produto reativado (oculto)')}
 function photoModal(id){const p=P(id);modal('Fotos · '+esc(p.name),`<p class="muted">JPEG, PNG ou WebP até 5 MB. Use apenas imagens públicas do catálogo. A primeira por ordem de exibição é a capa.</p>${p.referencePhoto?`<div class="notice"><img style="max-width:180px;max-height:180px;object-fit:contain" src="${esc(p.referencePhoto)}" alt="Foto original de ${esc(p.name)}"><p>Foto de referência da loja original. <a href="${esc(p.referencePhoto)}" target="_blank" rel="noopener noreferrer">Abrir foto original</a> e salve o arquivo para enviar pelo painel. Uma foto enviada tem prioridade.</p>${!p.images.length?btn('Importar foto original',`importReferencePhoto('${id}')`,'secondary'):''}</div>`:''}<div class="photo-list">${p.images.map(x=>`<div><img src="${esc(x.url)}" alt="${esc(x.alt)}"><small>Ordem: ${x.order}</small>${btn('Excluir',`deletePhoto('${id}','${x.id}')`,'ghost')}</div>`).join('')||'<p>Sem imagens.</p>'}</div>`+form(`uploadPhoto(event,'${id}')`,`<div class="full"><label>Arquivo</label><input name="file" type="file" accept="image/jpeg,image/png,image/webp" required></div>`+field('Texto alternativo','alt',p.name,'text','maxlength="200"')+field('Ordem','order',p.images.length,'number','min="0" step="1" required'),'Enviar foto')+btn('Voltar ao produto',`editProduct('${id}',${p.type==='kit'})`,'secondary'))}
