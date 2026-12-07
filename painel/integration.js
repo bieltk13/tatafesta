@@ -139,7 +139,7 @@ function saveOrder(event) {
   }
   write('salvar_orcamento',payload,'Orçamento salvo',result=>openOrder(result.id));
 }
-function confirmOrder(id,reopen=true) {
+function confirmOrder(id,reopen=true,rank) {
   const order=O(id);
   if (order.items.some(item=>P(item.id)?.type==='kit'&&(!item.parts.length||!P(item.id).parts.length))) {
     return toast('Configure os componentes em Kits e salve a revisão do orçamento antes de confirmar.');
@@ -149,25 +149,25 @@ function confirmOrder(id,reopen=true) {
     const fields=field('Retirada','start',order.start,'datetime-local','required')+
       field('Devolução','end',order.end,'datetime-local','required');
     modal('Completar período da locação', '<p>'+esc(periodError)+'</p>'+
-      form("saveConfirmPeriod(event,'"+id+"',"+reopen+")",fields,'Salvar período e confirmar')+
+      form("saveConfirmPeriod(event,'"+id+"',"+reopen+","+JSON.stringify(rank)+")",fields,'Salvar período e confirmar')+
       btn('Voltar ao pedido',orderAction(id),'secondary'));
     return;
   }
   if (!confirm('Confirmar pedido e comprometer o estoque?')) return;
-  write('confirmar',{pedido_id:id},'Pedido confirmado',reopen?()=>openOrder(id):null);
+  write('confirmar',{pedido_id:id,...(rank===undefined?{}:{ordem_crm:rank})},'Pedido confirmado',reopen?()=>openOrder(id):null);
 }
-function saveConfirmPeriod(event,id,reopen=true) {
+function saveConfirmPeriod(event,id,reopen=true,rank) {
   event.preventDefault();
   const values=fdata(event), error=rentalPeriodError(values.start,values.end,true);
   if (error) return toast(error);
-  write('confirmar',{pedido_id:id,retirada:toISO(values.start),devolucao:toISO(values.end)},
+  write('confirmar',{pedido_id:id,retirada:toISO(values.start),devolucao:toISO(values.end),...(rank===undefined?{}:{ordem_crm:rank})},
     'Pedido confirmado',reopen?()=>openOrder(id):null);
 }
-function statusChange(id,status,reopen=true) {
+function statusChange(id,status,reopen=true,rank) {
   const order=O(id), actions={negociacao:'negociar',perdido:'perder',cancelado:'cancelar',em_execucao:'retirar',finalizado:'finalizar_venda'};
   if (status==='confirmado') return confirmOrder(id,reopen);
   if (!actions[status]) return;
-  const data={pedido_id:id};
+  const data={pedido_id:id,...(rank===undefined?{}:{ordem_crm:rank})};
   if (status==='em_execucao'&&!confirm('Registrar que os produtos foram efetivamente retirados?')) return;
   if (status==='cancelado') {
     if (!confirm('Cancelar pedido? Pagamentos não serão estornados automaticamente.')) return;

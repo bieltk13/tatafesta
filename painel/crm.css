@@ -18,6 +18,12 @@
 .crm-mode { margin-bottom: 14px; }
 .crm-mode [aria-pressed="true"] { background: var(--green); color: var(--white); }
 .crm-controls { padding: 12px 14px; }
+.crm-controls { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; }
+.crm-controls .crm-mode { margin:0; }
+.crm-search-row { display:flex; align-items:end; flex:1 1 340px; gap:8px; }
+.crm-search-row > div { flex:1; min-width:0; }
+#crm-advanced, .crm-undo { width:100%; }
+#crm-advanced[hidden] { display:none; }
 .crm-controls-footer { justify-content: space-between; margin-top: 8px; }
 
 .crm-filters {
@@ -29,8 +35,9 @@
 
 .crm-board {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
-  align-items: start;
+  grid-template-columns: repeat(5, minmax(205px, 1fr));
+  align-items: stretch;
+  overflow-x: auto;
   gap: 12px;
 }
 
@@ -74,6 +81,7 @@
 
 @media (max-width: 600px) {
   .crm-indicators { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .crm-board { grid-template-columns: minmax(0, 1fr); }
+  .crm-search-row { flex-basis:100%; flex-wrap:wrap; }
+  .crm-search-row > div { min-width:min(100%,185px); }
   .crm-move select, .crm-move button { min-height: 42px; }
 }

@@ -6,11 +6,16 @@ const crmStages = [
   ['em_execucao','Em locação'],
   ['encerrados','Encerrados']
 ];
+const crmColumns=[...crmStages.slice(0,3),['locacoes','Locações'],crmStages.at(-1)];
+const crmLane=order=>['confirmado','em_execucao'].includes(order.status)?'locacoes':crmStage(order);
+const crmRank=order=>order.crmRank??-order.number;
+let crmAdvanced=false, crmUndo=null;
+const crmFilterCount=()=>Object.keys(crmDefaults).filter(key=>key!=='search'&&crmFilters[key]!==crmDefaults[key]).length;
 const crmStageLabels=Object.fromEntries(crmStages);
 const crmOpenStages=['orcamento','negociacao','aguardando_pagamento'];
 const crmClosedStatuses=['finalizado','cancelado','perdido'];
 const crmOrigins={site:'Site',manual:'Manual',whatsapp:'WhatsApp'};
-const crmDefaults={search:'',status:'',client:'',from:'',until:'',origin:'',sort:'atualizacao'};
+const crmDefaults={search:'',status:'',client:'',from:'',until:'',origin:'',sort:'manual'};
 let crmFilters={...crmDefaults}, crmMode='kanban', draggedOrder='';
 
 function crmStage(order) {
@@ -91,14 +96,15 @@ function crmQuickActions(order) {
 }
 
 function crmCard(order) {
-  const client=C(order.client), movable=crmDestinations(order).length>0;
+  const client=C(order.client), movable=true;
+  const rental=order.status==='confirmado'?'Reserva confirmada':order.status==='em_execucao'?(order.end<=localTime(new Date())?'Aguardando devolução':'Locação em andamento'):'';
   const products=order.items.map(item=>`${item.q} × ${esc(item.name)}`).join(' · ');
-  return `<article class="crm-card" ${movable?`draggable="true" ondragstart="crmDragStart(event,'${order.id}')" ondragend="crmDragEnd()"`:''}>
-    <div class="crm-card-meta"><span>#${order.number}</span><span>${esc(crmOrigins[order.origin]||order.origin)}</span></div>
+  return `<article class="crm-card" data-crm-order="${order.id}" ${movable?`draggable="true" ondragstart="crmDragStart(event,'${order.id}')" ondragend="crmDragEnd()"`:''}>
+    <div class="crm-card-meta"><span>#${order.number}</span></div>
     <h3>${esc(client.name)}</h3>
     <p class="crm-products">${products||'Sem itens'}</p>
     <p class="crm-card-meta"><span>Evento ${date(order.event)}</span><strong>${money(total(order))}</strong></p>
-    <div>${crmFinancial(order)}${crmStage(order)==='encerrados'?tag(order.status):''}</div>
+    <div>${rental?tag(rental,'green'):''}${crmOpenStages.includes(crmStage(order))?'':crmFinancial(order)}${crmStage(order)==='encerrados'?tag(order.status):''}</div>
     ${crmQuickActions(order)}
   </article>`;
 }
@@ -116,8 +122,9 @@ function crmResults() {
         <td>${crmFinancial(order)}</td><td>${esc(crmOrigins[order.origin]||order.origin)}</td>
         <td>${crmQuickActions(order)}</td></tr>`));
   }
-  return `<div class="crm-board">${crmStages.map(([stage,label])=>{
-    const orders=filtered.filter(order=>crmStage(order)===stage);
+  return `<div class="crm-board">${crmColumns.map(([stage,label])=>{
+    const orders=filtered.filter(order=>crmLane(order)===stage);
+    if(crmFilters.sort==='manual') orders.sort((a,b)=>crmRank(a)-crmRank(b)||b.number-a.number);
     return `<section class="crm-lane" data-crm-stage="${stage}" aria-label="${label}"
       ondragover="crmDragOver(event)" ondragleave="crmDragLeave(event)" ondrop="crmDrop(event)">
       <h2>${label} <span class="tag">${orders.length}</span></h2>
@@ -139,17 +146,21 @@ function crmView() {
     `<div class="crm-indicators" aria-label="Indicadores do CRM">${crmIndicators(db.orders).map(([label,value])=>
       `<div class="crm-indicator"><span>${label}</span><strong>${value}</strong></div>`).join('')}</div>
     <div class="panel crm-controls">
-      <div class="crm-mode" role="group" aria-label="Visualização">${viewButton('kanban','Kanban')}${viewButton('lista','Lista')}${btn('Abrir agenda',"go('agenda')",'secondary')}</div>
-      <div class="crm-filters">
+      <div class="crm-mode" role="group" aria-label="Visualização">${viewButton('kanban','Kanban')}${viewButton('lista','Lista')}</div>
+      <div class="crm-search-row">
         ${field('Buscar por nome, telefone ou número','search',crmFilters.search,'search','oninput="crmChangeFilter(this)"','crm-search')}
+        <button type="button" class="secondary" id="crm-filters-button" aria-controls="crm-advanced" aria-expanded="${crmAdvanced}" onclick="crmToggleFilters()">Filtros avançados${crmFilterCount()?' ('+crmFilterCount()+')':''}</button>
+      </div><div id="crm-advanced" ${crmAdvanced?'':'hidden'}>
+      <div class="crm-filters">
         ${selectFilters}
         ${field('Data inicial','from',crmFilters.from,'date','onchange="crmChangeFilter(this)"','crm-from')}
         ${field('Data final','until',crmFilters.until,'date','onchange="crmChangeFilter(this)"','crm-until')}
-        ${select('Ordenar por','sort',crmFilters.sort,[['atualizacao','Última atualização'],['data','Data mais recente'],['valor','Maior valor']],
+        ${select('Ordenar por','sort',crmFilters.sort,[['manual','Ordem do Kanban'],['atualizacao','Última atualização'],['data','Data mais recente'],['valor','Maior valor']],
           'onchange="crmChangeFilter(this)"','crm-sort')}
       </div>
       <div class="crm-controls-footer"><small class="sub">O período usa a data do evento ou, quando não informada, a entrada do orçamento.</small>
-        ${btn('Limpar filtros','crmClearFilters()','ghost')}</div>
+        ${btn('Limpar filtros','crmClearFilters()','ghost')}${btn('Abrir agenda',"go('agenda')",'secondary')}</div></div>
+      ${crmUndo?'<div role="status" class="crm-undo">Movimentação salva. '+btn('Desfazer','crmUndoMove()','ghost')+'</div>':''}
     </div>
     <div id="crm-results">${crmResults()}</div>`;
 }
@@ -160,8 +171,15 @@ function crmSetMode(mode) {
   document.querySelector('.crm-mode [aria-pressed="true"]')?.focus();
 }
 
+function crmToggleFilters(){
+  crmAdvanced=!crmAdvanced;
+  document.getElementById('crm-advanced').hidden=!crmAdvanced;
+  document.getElementById('crm-filters-button').setAttribute('aria-expanded',String(crmAdvanced));
+}
+
 function crmChangeFilter(input) {
   crmFilters[input.name]=input.value;
+  document.getElementById('crm-filters-button').textContent='Filtros avançados'+(crmFilterCount()?' ('+crmFilterCount()+')':'');
   document.getElementById('crm-results').innerHTML=crmResults();
 }
 
@@ -182,7 +200,8 @@ function crmDragOver(event) {
   if (!draggedOrder) return;
   event.preventDefault();
   const order=O(draggedOrder), lane=event.currentTarget;
-  const allowed=order&&crmDestinations(order).includes(lane.dataset.crmStage);
+  const stage=lane.dataset.crmStage==='locacoes'?'confirmado':lane.dataset.crmStage;
+  const allowed=order&&(crmLane(order)===lane.dataset.crmStage||crmDestinations(order).includes(stage));
   event.dataTransfer.dropEffect='move';
   lane.classList.toggle('crm-drop-ready',!!allowed);
 }
@@ -202,8 +221,18 @@ function crmDrop(event) {
   if (!draggedOrder) return;
   event.preventDefault();
   const id=draggedOrder, stage=event.currentTarget.dataset.crmStage;
+  const target=event.target.closest('[data-crm-order]');
+  const after=target&&event.clientY>target.getBoundingClientRect().top+target.offsetHeight/2;
+  const order=O(id);
   crmDragEnd();
-  crmMove(id,stage);
+  if(!order||target?.dataset.crmOrder===id)return;
+  if(crmFilters.sort!=='manual')return toast('Selecione Ordem do Kanban para posicionar os cartões manualmente.');
+  const others=db.orders.filter(item=>crmLane(item)===stage&&item.id!==id).sort((a,b)=>crmRank(a)-crmRank(b)||b.number-a.number);
+  const index=target?others.findIndex(item=>item.id===target.dataset.crmOrder)+(after?1:0):others.length;
+  const previous=others[index-1], next=others[index];
+  const rank=previous&&next?(crmRank(previous)+crmRank(next))/2:previous?crmRank(previous)+1:next?crmRank(next)-1:0;
+  if(crmLane(order)===stage)return crmReorder(order,rank);
+  crmMove(id,stage==='locacoes'?'confirmado':stage,rank);
 }
 
 function crmMoveFromSelect(event,id) {
@@ -214,7 +243,18 @@ function crmMoveFromSelect(event,id) {
   if (destination) crmMove(id,destination);
 }
 
-function crmMove(id,destination) {
+function crmReorder(order,rank) {
+  const payload={pedido_id:order.id,etapa_anterior:crmStage(order)==='encerrados'?order.status:crmStage(order),ordem_crm:rank};
+  crmSaveUndo('ordenar_crm',payload,{...payload,ordem_crm:order.crmRank});
+}
+function crmSaveUndo(action,payload,undo){
+  write(action,payload,'Movimentação salva',()=>{crmUndo={action,undo};renderContent();});
+}
+function crmUndoMove(){
+  if(!crmUndo)return;
+  write(crmUndo.action,crmUndo.undo,'Movimentação desfeita',()=>{crmUndo=null;renderContent();});
+}
+function crmMove(id,destination,rank) {
   if (busy) return;
   const order=O(id);
   if (!order) return toast('Pedido indisponível. Atualize o CRM.');
@@ -226,15 +266,16 @@ function crmMove(id,destination) {
       :'Esta mudança de etapa não está disponível para o pedido.');
   }
   if (crmOpenStages.includes(destination)) {
-    return write('mover_etapa_crm',{pedido_id:id,etapa:destination,etapa_anterior:previous},'Etapa atualizada');
+    return crmSaveUndo('mover_etapa_crm',{pedido_id:id,etapa:destination,etapa_anterior:previous,...(rank===undefined?{}:{ordem_crm:rank})},
+      {pedido_id:id,etapa:previous,etapa_anterior:destination,ordem_crm:order.crmRank});
   }
-  if (destination==='confirmado') return confirmOrder(id,false);
+  if (destination==='confirmado') return confirmOrder(id,false,rank);
   if (destination==='em_execucao') return statusChange(id,'em_execucao',false);
   if (order.status==='em_execucao') return returnModal(id);
   if (order.status==='confirmado') {
-    if (confirm('Registrar a entrega e finalizar esta venda?')) statusChange(id,'finalizado',false);
+    if (confirm('Registrar a entrega e finalizar esta venda?')) statusChange(id,'finalizado',false,rank);
   } else if (confirm('Encerrar este orçamento como perdido?')) {
-    statusChange(id,'perdido',false);
+    statusChange(id,'perdido',false,rank);
   }
 }
 
