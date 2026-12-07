@@ -3,6 +3,30 @@ const TZ='America/Sao_Paulo';
 function localDate(d){return new Intl.DateTimeFormat('sv-SE',{timeZone:TZ,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(d))}
 function localTime(v){if(!v)return ''; return new Intl.DateTimeFormat('sv-SE',{timeZone:TZ,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(v)).replace(' ','T')}
 const toISO=v=>v? (v.length===10?v+'T12:00':v)+'-03:00':null;
+function rentalPeriodError(start,end,required=false,now=Date.now()) {
+  if (!start&&!end&&!required) return '';
+  if (!start||!end) return 'Informe a retirada e a devolução da locação.';
+  const from=Date.parse(toISO(start)), to=Date.parse(toISO(end));
+  if (!Number.isFinite(from)||!Number.isFinite(to)||from>=to) return 'A devolução precisa ocorrer depois da retirada.';
+  if (from<=now) return 'Escolha uma retirada futura.';
+  const limit=new Date(now);
+  limit.setUTCFullYear(limit.getUTCFullYear()+2);
+  return to>limit.getTime()?'A devolução deve ocorrer em até dois anos.':'';
+}
+function agendaEntries(orders,reservations,now=Date.now()) {
+  const byOrder=group(reservations,'orderId');
+  return orders.filter(order=>order.items.some(item=>item.mode==='locacao')&&['confirmado','em_execucao'].includes(order.status))
+    .flatMap(order=>{
+      const pickups=byOrder.get(order.id)||[];
+      const actual=pickups.map(row=>row.pickedUp).filter(Boolean).sort()[0];
+      const until=Date.parse(toISO(order.end))-now;
+      const returned=order.status==='em_execucao';
+      return [
+        {order,kind:'Retirada',when:actual||order.start,state:returned?'Retirada registrada':Date.parse(toISO(order.start))<now?'Retirada pendente':'Programada'},
+        {order,kind:'Devolução',when:order.end,state:returned?(until<=0?'Devolução atrasada':until<=86400000?'Devolução próxima':'A devolver'):'Aguardando retirada'}
+      ];
+    }).filter(entry=>entry.when).sort((a,b)=>a.when.localeCompare(b.when));
+}
 function referencePhoto(v){return typeof v==='string'&&/^https:\/\/dcdn-us\.mitiendanube\.com\/stores\/006\/797\/699\/products\/[A-Za-z0-9_-]+\.webp$/.test(v)?v:null}
 function referenceSource(v){return typeof v==='string'&&/^https:\/\/tatafestafacil\.lojavirtualnuvem\.com\.br\/produtos\/[a-z0-9-]+\/$/.test(v)?v:null}
 const emptyDB=()=>({cats:[],categoryRows:[],products:[],clients:[],orders:[],moves:[],blocks:[],reservations:[],audit:[],profiles:[],alerts:[],settings:{name:'Tatá Festa Fácil',phone:'',rules:'',privacy:'',user:'',email:''},role:'',userId:''});
@@ -17,7 +41,7 @@ function mapDB(t,user,urlFoto){
  d.clients=rows('clientes').map(c=>({id:c.id,name:c.nome,phone:c.telefone,email:c.email||'',notes:c.observacoes||''}));
  const items=group(rows('pedido_itens'),'pedido_id'),components=group(rows('pedido_componentes'),'pedido_item_id'),history=group(rows('historico_pedidos'),'pedido_id'),payments=group(rows('pagamentos').filter(p=>p.status==='confirmado'),'pedido_id'),returned=group(rows('devolucoes'),'reserva_id'),componentIndex=new Map();
  d.orders=rows('pedidos').slice().sort((a,b)=>String(b.criado_em).localeCompare(String(a.criado_em))).map(o=>({id:o.id,number:Number(o.numero),client:o.cliente_id,status:o.status,origin:o.origem,event:localTime(o.evento_em).slice(0,10),start:localTime(o.retirada_prevista),end:localTime(o.devolucao_prevista),discount:n(o.desconto),extra:n(o.acrescimo),signal:n(o.sinal_acordado),notes:o.observacoes||'',items:(items.get(o.id)||[]).map(i=>({id:i.produto_id,name:i.nome_historico,mode:i.modalidade,q:n(i.quantidade),price:n(i.preco_unitario),parts:(components.get(i.id)||[]).map(c=>{componentIndex.set(c.id,{orderId:o.id,productId:c.produto_id,name:c.nome_historico});return {id:c.produto_id,q:n(c.quantidade_total)}})})),payments:(payments.get(o.id)||[]).map(p=>({id:p.id,value:n(p.valor),kind:p.natureza,type:p.finalidade,method:p.forma,day:localTime(p.pago_em||p.criado_em),ref:p.estorno_de})),history:(history.get(o.id)||[]).slice().sort((a,b)=>String(b.criado_em).localeCompare(String(a.criado_em))).map(h=>localTime(h.criado_em)+' · '+h.descricao)}));
- d.reservations=rows('reservas').map(r=>({...componentIndex.get(r.pedido_componente_id),id:r.id,q:n(r.quantidade),remaining:Math.max(0,n(r.quantidade)-(returned.get(r.id)||[]).reduce((s,x)=>s+n(x.quantidade),0)),status:r.status,start:localTime(r.inicio),end:localTime(r.fim),returns:returned.get(r.id)||[]}));
+ d.reservations=rows('reservas').map(r=>({...componentIndex.get(r.pedido_componente_id),id:r.id,q:n(r.quantidade),remaining:Math.max(0,n(r.quantidade)-(returned.get(r.id)||[]).reduce((s,x)=>s+n(x.quantidade),0)),status:r.status,start:localTime(r.inicio),end:localTime(r.fim),pickedUp:localTime(r.retirada_real),returns:returned.get(r.id)||[]}));
  d.blocks=rows('indisponibilidades').filter(b=>!b.encerrada_em&&(!b.fim||new Date(b.fim)>new Date())).map(b=>({id:b.id,idProduct:b.produto_id,q:n(b.quantidade),start:localTime(b.inicio),end:localTime(b.fim),reason:b.motivo}));
  d.moves=rows('movimentacoes_estoque').slice().sort((a,b)=>String(b.criado_em).localeCompare(String(a.criado_em))).map(m=>({idProduct:m.produto_id,delta:n(m.quantidade_delta),reason:m.motivo}));
  d.audit=rows('auditoria').slice().sort((a,b)=>String(b.criado_em).localeCompare(String(a.criado_em))).map(a=>({when:localTime(a.criado_em),text:a.acao+' · '+a.entidade+' · '+a.registro_id}));

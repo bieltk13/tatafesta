@@ -104,8 +104,80 @@ function deletePhoto(id,img){const x=P(id).images.find(a=>a.id===img);if(!x||!co
 function saveStock(e){e.preventDefault();const f=fdata(e);write('movimentar_estoque',{produto_id:f.product,delta:Number(f.delta),motivo:f.reason},'Estoque atualizado')}
 function saveBlock(e){e.preventDefault();const f=fdata(e);write('bloquear_estoque',{produto_id:f.product,quantidade:Number(f.q),inicio:toISO(f.start),fim:toISO(f.end),motivo:f.reason},'Bloqueio registrado')}
 function releaseBlock(id){if(confirm('Liberar este bloqueio?'))write('liberar_bloqueio',{id},'Bloqueio liberado')}
-function saveOrder(e){e.preventDefault();captureDraft();if(!draft.client||!draft.items.length)return toast('Selecione cliente e itens.');if(draft.items.some(i=>i.mode==='locacao')&&(!draft.start||!draft.end||draft.start>=draft.end))return toast('Informe o período da locação.');if(draft.signal>total(draft)||total(draft)<0)return toast('Confira sinal, desconto e total.');write('salvar_orcamento',orderPayload(draft,db.products),'Orçamento salvo',r=>openOrder(r.id))}
-function statusChange(id,s){const o=O(id),actions={negociacao:'negociar',perdido:'perder',confirmado:'confirmar',cancelado:'cancelar',em_execucao:'retirar',finalizado:'finalizar_venda'};if(!actions[s])return;const data={pedido_id:id};if(s==='confirmado'&&!confirm('Confirmar pedido e comprometer o estoque?'))return;if(s==='cancelado'){if(!confirm('Cancelar pedido? Pagamentos não serão estornados automaticamente.'))return;data.repor_venda=o.status==='confirmado'&&o.items.some(i=>i.mode==='venda')?confirm('Os itens vendidos estão fisicamente de volta ao estoque ou ainda não foram entregues? Confirme apenas após conferir.'):false;if(o.status==='confirmado'&&o.items.some(i=>i.mode==='venda')&&!data.repor_venda)return toast('Cancelamento interrompido: confirme a reposição física.')}write(actions[s],data,'Pedido atualizado',()=>openOrder(id))}
+function saveOrder(event) {
+  event.preventDefault();
+  const form=event.target;
+  captureDraft();
+  if (!draft.client) return toast('Selecione ou cadastre um cliente.');
+  if (!draft.items.length) return toast('Adicione pelo menos um item ao orçamento.');
+  if (draft.items.some(item=>!P(item.id)?.active||![item.mode,'ambos'].includes(P(item.id).mode))) {
+    return toast('Remova os itens arquivados ou com modalidade alterada antes de salvar.');
+  }
+  const incomplete=draft.items.find(item=>P(item.id).type==='kit'&&item.parts.some(part=>{
+    const product=P(part.id);
+    return !product?.active||![item.mode,'ambos'].includes(product.mode);
+  }));
+  if (incomplete) return toast('Confira os componentes ativos e compatíveis do kit '+incomplete.name+'.');
+  if (['event','start','end'].some(key=>form.elements[key].validity.badInput)) return toast('Confira as datas informadas.');
+  const periodError=rentalPeriodError(draft.start,draft.end);
+  if (periodError) return toast(periodError);
+  for (const [key,label] of [['discount','desconto'],['extra','acréscimo'],['signal','sinal']]) {
+    if (form.elements[key].validity.badInput||!quoteMoney(draft[key])) return toast('Informe um valor válido para '+label+'.');
+  }
+  const amount=total(draft);
+  if (amount<0) return toast('O desconto não pode superar a soma dos itens e dos acréscimos.');
+  if (amount>1000000000) return toast('O total excede o limite permitido.');
+  if (cents(draft.signal)>cents(amount)) return toast('O sinal acordado não pode ser maior que o total do orçamento.');
+  const payload=orderPayload(draft,db.products);
+  if (!draft.id&&draft.client==='novo') {
+    const name=draft.clientName.trim(), phone=normalizePhone(draft.clientPhone);
+    if (name.length<2||name.length>120) return toast('Informe o nome do novo cliente.');
+    if (!/^\+[1-9]\d{7,14}$/.test(phone)) return toast('Informe um telefone válido com DDD.');
+    if (db.clients.some(client=>client.phone===phone)) return toast('Este telefone já tem cadastro. Selecione o cliente na lista.');
+    delete payload.cliente_id;
+    Object.assign(payload,{nome:name,telefone:phone});
+  }
+  write('salvar_orcamento',payload,'Orçamento salvo',result=>openOrder(result.id));
+}
+function confirmOrder(id) {
+  const order=O(id);
+  if (order.items.some(item=>P(item.id)?.type==='kit'&&(!item.parts.length||!P(item.id).parts.length))) {
+    return toast('Configure os componentes em Kits e salve a revisão do orçamento antes de confirmar.');
+  }
+  const periodError=order.items.some(item=>item.mode==='locacao')&&rentalPeriodError(order.start,order.end,true);
+  if (periodError) {
+    const fields=field('Retirada','start',order.start,'datetime-local','required')+
+      field('Devolução','end',order.end,'datetime-local','required');
+    modal('Completar período da locação', '<p>'+esc(periodError)+'</p>'+
+      form("saveConfirmPeriod(event,'"+id+"')",fields,'Salvar período e confirmar')+
+      btn('Voltar ao pedido',orderAction(id),'secondary'));
+    return;
+  }
+  if (!confirm('Confirmar pedido e comprometer o estoque?')) return;
+  write('confirmar',{pedido_id:id},'Pedido confirmado',()=>openOrder(id));
+}
+function saveConfirmPeriod(event,id) {
+  event.preventDefault();
+  const values=fdata(event), error=rentalPeriodError(values.start,values.end,true);
+  if (error) return toast(error);
+  write('confirmar',{pedido_id:id,retirada:toISO(values.start),devolucao:toISO(values.end)},
+    'Pedido confirmado',()=>openOrder(id));
+}
+function statusChange(id,status) {
+  const order=O(id), actions={negociacao:'negociar',perdido:'perder',cancelado:'cancelar',em_execucao:'retirar',finalizado:'finalizar_venda'};
+  if (status==='confirmado') return confirmOrder(id);
+  if (!actions[status]) return;
+  const data={pedido_id:id};
+  if (status==='em_execucao'&&!confirm('Registrar que os produtos foram efetivamente retirados?')) return;
+  if (status==='cancelado') {
+    if (!confirm('Cancelar pedido? Pagamentos não serão estornados automaticamente.')) return;
+    if (order.status==='confirmado'&&order.items.some(item=>item.mode==='venda')) {
+      if (!confirm('Confirme que os itens vendidos estão fisicamente de volta ao estoque ou ainda não foram entregues.')) return;
+      data.repor_venda=true;
+    }
+  }
+  write(actions[status],data,'Pedido atualizado',()=>openOrder(id));
+}
 function returnModal(id) {
   const order = O(id);
   const pending = db.reservations.filter(reservation =>
@@ -171,8 +243,12 @@ function saveMyPassword(e){e.preventDefault();const f=fdata(e);if(f.password.len
 function createAccountModal(){modal('Nova conta de acesso',form('saveAccount(event)',field('Nome','nome','','text','required minlength="2" maxlength="120"')+field('E-mail','email','','email','required autocomplete="off"')+field('Senha temporária','senha','','password','required minlength="12" maxlength="72" autocomplete="new-password"')+select('Papel','papel','operador',[['operador','Operador'],['proprietario','Proprietário']])+`<p class="sub full">A conta ficará ativa imediatamente. Use senha única, com letras e números.</p>`,'Criar conta'))}
 function saveAccount(e){e.preventDefault();const f=fdata(e);run(async()=>{const res=await client.functions.invoke('criar-usuario',{body:f});if(res.error){let detail;try{detail=await res.error.context?.json()}catch{}throw Error((detail?.erro||res.error.message)+(detail?.id?' UUID: '+detail.id:''));}if(!res.data?.ok)throw Error('Criação não confirmada. Confira a equipe.');await afterWrite('Conta criada com sucesso')})}
 function rescheduleModal(id){const o=O(id);modal('Reagendar pedido #'+o.number,`<p>Os itens e pagamentos serão mantidos. O estoque será conferido para o novo período.</p>`+form(`saveReschedule(event,'${id}')`,field('Data da festa','event',o.event,'date')+field('Nova retirada','start',o.start,'datetime-local','required')+field('Nova devolução','end',o.end,'datetime-local','required'),'Salvar período'))}
-function saveReschedule(e,id){e.preventDefault();const f=fdata(e);if(f.start>=f.end)return toast('A devolução precisa ocorrer depois da retirada.');write('reagendar',{pedido_id:id,retirada:toISO(f.start),devolucao:toISO(f.end),evento_em:toISO(f.event)},'Locação reagendada',()=>openOrder(id))}
+function saveReschedule(e,id){e.preventDefault();const f=fdata(e);const error=rentalPeriodError(f.start,f.end,true);if(error)return toast(error);write('reagendar',{pedido_id:id,retirada:toISO(f.start),devolucao:toISO(f.end),evento_em:toISO(f.event)},'Locação reagendada',()=>openOrder(id))}
 // Atualização automática das novas oportunidades sem interromper formulários abertos.
 async function refreshIfChanged(){if(!logged||!client||busy||document.hidden||!['dashboard','crm','orders','agenda'].includes(page)||document.getElementById('modal').classList.contains('show')||['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName))return;try{const {data,error}=await client.from('pedidos').select('id,atualizado_em').order('atualizado_em',{ascending:false}).order('id',{ascending:false}).limit(1);if(error)return;const fingerprint=data.length?data[0].id+':'+data[0].atualizado_em:'';if(fingerprint!==db.orderVersion)await run(async()=>{await loadDB();render();toast('Novos dados do CRM sincronizados')})}catch{/* conexão temporariamente indisponível; botão Atualizar permanece disponível */}}
-setInterval(refreshIfChanged,20000);window.addEventListener('focus',refreshIfChanged);
+setInterval(()=>{
+  if (logged&&page==='agenda'&&!busy&&!document.hidden&&!document.getElementById('modal').classList.contains('show')&&
+      !document.getElementById('content').contains(document.activeElement)) renderContent();
+  void refreshIfChanged();
+},20000);window.addEventListener('focus',refreshIfChanged);
 init();
